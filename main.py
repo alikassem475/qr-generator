@@ -45,8 +45,7 @@ def make_final_message(data_codewords: list[int], ec_codewords: list[int]) -> li
     if len(final) != TOTAL_CODEWORDS:
         raise ValueError(f"Final message has {len(final)} codewords, expected {TOTAL_CODEWORDS}.")
 
-    log.info("  Structure         : %d data + %d error correction = %d codewords",
-             len(data_codewords), len(ec_codewords), len(final))
+    log.info("  Structure         : %d data + %d error correction = %d codewords", len(data_codewords), len(ec_codewords), len(final))
     log.info("  Final codewords   : %s", final)
     log.info("  Final message     : %s", _binary(final))
     return final
@@ -58,7 +57,7 @@ def run_pipeline(text: str) -> list[int] | None:
     """Run steps 1-4 on one text. Returns the 26 codewords, or None if it can't be encoded."""
     log.info("Input: %r", text)
     try:
-        result = encode_text(text)                          # steps 1 + 2 (Person 1)
+        result = encode_text(text)                          # steps 1 + 2 
     except EncodingError as err:
         log.info("")
         log.info("Result: could not encode. %s", err)
@@ -90,7 +89,7 @@ def _binary(codewords: list[int]) -> str:
 
 
 def main() -> None:
-    # Everything logged by data_encoding (Person 1) and by this file goes to the screen;
+    # Everything logged by data_encoding  and by this file goes to the screen;
     # run_to_file() adds a file as well.
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
     args = sys.argv[1:]
