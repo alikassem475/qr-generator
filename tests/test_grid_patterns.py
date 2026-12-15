@@ -1,5 +1,3 @@
-"""Tests for Person 3's fixed QR patterns, based on Thonky's tutorial."""
-
 import unittest
 
 import numpy as np
