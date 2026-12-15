@@ -1,218 +1,171 @@
+"""Steps 1 and 2 of the QR code: data analysis and data encoding.
+
+Takes the user's text, checks it can fit in a Version 1-L QR code in byte mode,
+and turns it into the 19 data codewords that the error correction step needs.
+Every step is logged so main.py can put it in the demo files.
+
+I followed Thonky's QR code tutorial for these steps:
+https://www.thonky.com/qr-code-tutorial/data-analysis
+https://www.thonky.com/qr-code-tutorial/data-encoding
+The 17 byte limit and the 19 codewords come from Thonky's tables:
+https://www.thonky.com/qr-code-tutorial/character-capacities
+https://www.thonky.com/qr-code-tutorial/error-correction-table
 """
-data_encoding.py
-================
-Stage 1, Steps 1 and 2 of the QR generator: data analysis and data encoding.
-Author: Ali Kassem (Person 1)
-
-Turns the user's text into the 19 data codewords that a Version 1, level L
-QR code needs. The next step (error correction, Person 2) passes these
-codewords to reedsolo to get the 7 error-correction codewords.
-
-Follows Thonky's QR Code Tutorial:
-    Step 1, data analysis:  https://www.thonky.com/qr-code-tutorial/data-analysis
-    Step 2, data encoding:  https://www.thonky.com/qr-code-tutorial/data-encoding
-    Capacity (17 bytes):    https://www.thonky.com/qr-code-tutorial/character-capacities
-    Codewords (19 data):    https://www.thonky.com/qr-code-tutorial/error-correction-table
-
-How the rest of the group uses this module:
-
-    from data_encoding import encode_text, EncodingError
-
-    try:
-        result = encode_text(user_text)
-    except EncodingError as err:
-        print(err)                  # plain-English reason, safe to show the user
-    else:
-        result.codewords            # list of 19 ints (0-255) -> reedsolo
-
-Logging: every step is written to the logger named "data_encoding" at INFO
-level. Whoever runs the program (the main script) decides where that output
-goes, for example the screen or demo_1.txt ... demo_5.txt.
-"""
-
-from __future__ import annotations
 
 import logging
 import sys
 from dataclasses import dataclass
-from itertools import cycle, islice
-from typing import NoReturn
 
 logger = logging.getLogger(__name__)
 
-# --- Fixed values for Version 1, error-correction level L, byte mode ---------
-CHARSET = "iso-8859-1"      # QR standard default character set for byte mode
-MODE_INDICATOR = "0100"     # 4-bit mode indicator for byte mode
-COUNT_BITS = 8              # character count indicator length (versions 1-9, byte mode)
-MAX_BYTES = 17              # byte-mode capacity of a 1-L code
-DATA_CODEWORDS = 19         # number of data codewords in a 1-L code
-TOTAL_DATA_BITS = DATA_CODEWORDS * 8        # 152 bits
-MAX_TERMINATOR_BITS = 4
-PAD_BYTES = ("11101100", "00010001")        # 236 and 17, used in turn to fill space
+# Version 1, error correction level L, byte mode
+MODE_BYTE = "0100"
+MAX_BYTES = 17                         # most a 1-L code can hold in byte mode
+DATA_CODEWORDS = 19                    # 19 codewords = 152 bits
+PAD_BYTES = ["11101100", "00010001"]   # 236 and 17, used one after the other
 
-# The five strings the brief asks us to demonstrate
-DEMO_STRINGS = (
+# the five strings we have to demo (from the brief)
+DEMO_STRINGS = [
     "known",
     "We've succeeded!",
     "~¡256_-_aA&ñ",
     "From α to ɷ...",
     "Sugarplum_Fairy_Nightmare",
-)
+]
 
 
 class EncodingError(ValueError):
-    """Raised when text can't be encoded. The message is written for the user."""
+    """Raised when the text can't be encoded. The message gets shown to the user."""
 
 
 @dataclass
 class EncodedData:
-    """Everything produced by steps 1 and 2, kept together for logging and later steps."""
-
-    text: str               # the original input
-    data_bytes: bytes       # the input as ISO-8859-1 bytes
-    bit_string: str         # the full 152-bit data string
-    codewords: list[int]    # the 19 data codewords as integers 0-255
-
-
-# --- Step 0: input ------------------------------------------------------------
-
-def get_user_text(prompt: str = "Enter text to encode: ") -> str:
-    """Ask the user for text at the command line."""
-    return input(prompt)
+    """Everything steps 1 and 2 produce, kept together."""
+    text: str
+    data_bytes: bytes
+    bit_string: str
+    codewords: list
 
 
-# --- Step 1: data analysis ----------------------------------------------------
+def get_user_text():
+    """Ask the user to type the text at the command line."""
+    return input("Enter text to encode: ")
 
-def analyse_text(text: str) -> bytes:
-    """Check that the text fits a Version 1-L byte-mode QR code.
 
-    Returns the text as ISO-8859-1 bytes. Raises EncodingError with a
-    plain-English reason if the text is empty, contains characters outside
-    ISO-8859-1, or is longer than 17 bytes.
+def check_text(text):
+    """Step 1: check the text can be encoded and return it as bytes.
+
+    Byte mode uses ISO-8859-1 by default, which is the same as the first 256
+    unicode characters, so any character with ord() above 255 can't be used.
     """
     logger.info("STEP 1 - Data analysis")
-    logger.info("  Input text        : %r", text)
-    logger.info("  Length            : %d characters", len(text))
+    logger.info("Input text: %r (%d characters)", text, len(text))
 
-    if not text:
-        _fail(1, "No text entered. Type something to encode.")
+    if text == "":
+        fail("No text entered. Type something to encode.")
 
-    # ISO-8859-1 covers exactly the first 256 Unicode code points (U+0000 to U+00FF)
-    unsupported = [(pos, ch) for pos, ch in enumerate(text, start=1) if ord(ch) > 0xFF]
-    if unsupported:
-        listed = ", ".join(f"'{ch}' (character {pos})" for pos, ch in unsupported)
-        verb = "isn't" if len(unsupported) == 1 else "aren't"
-        _fail(1, f"{listed} {verb} supported. Only ISO-8859-1 (Latin-1) characters "
-                 "can be encoded in byte mode.")
-    logger.info("  Character set     : all characters are in ISO-8859-1, so byte mode is used")
+    bad_chars = []
+    for position, char in enumerate(text, start=1):
+        if ord(char) > 255:
+            bad_chars.append(f"'{char}' (character {position})")
+    if bad_chars:
+        verb = "isn't" if len(bad_chars) == 1 else "aren't"
+        fail(f"{', '.join(bad_chars)} {verb} supported. Only ISO-8859-1 (Latin-1) "
+             "characters can be encoded in byte mode.")
+    logger.info("All the characters are in ISO-8859-1 so byte mode is used")
 
-    data = text.encode(CHARSET)
-    logger.info("  Bytes (hex)       : %s", " ".join(f"{b:02X}" for b in data))
+    data = text.encode("iso-8859-1")
+    logger.info("Bytes (hex): %s", data.hex(" ").upper())
 
     if len(data) > MAX_BYTES:
         extra = len(data) - MAX_BYTES
-        _fail(1, f"Text is {extra} character{'s' if extra > 1 else ''} too long "
-                 f"({len(data)} entered, max {MAX_BYTES}).")
-    logger.info("  Capacity          : %d of %d bytes used (Version 1, level L)",
-                len(data), MAX_BYTES)
+        plural = "" if extra == 1 else "s"
+        fail(f"Text is {extra} character{plural} too long ({len(data)} entered, max {MAX_BYTES}).")
+    logger.info("Uses %d of the %d bytes a 1-L code can hold", len(data), MAX_BYTES)
     return data
 
 
-# --- Step 2: data encoding ----------------------------------------------------
+def build_bits(data):
+    """Step 2: build the 152-bit string that becomes the 19 data codewords.
 
-def build_bit_string(data: bytes) -> str:
-    """Build the 152-bit data string for a Version 1-L byte-mode QR code.
-
-    Order: mode indicator, character count, data, terminator, zero bits up to
-    a multiple of 8, then alternating pad bytes until there are 152 bits.
+    Order is: mode (4 bits), character count (8 bits), the data itself,
+    the terminator, 0s up to a multiple of 8, then pad bytes until it's full.
     """
     if len(data) > MAX_BYTES:
-        raise EncodingError(f"{len(data)} bytes won't fit (max {MAX_BYTES}).")
-
+        raise EncodingError(f"{len(data)} bytes won't fit, the max is {MAX_BYTES}.")
     logger.info("STEP 2 - Data encoding")
+    total_bits = DATA_CODEWORDS * 8
 
-    count = format(len(data), f"0{COUNT_BITS}b")
+    count = format(len(data), "08b")
     data_bits = "".join(format(byte, "08b") for byte in data)
-    bits = MODE_INDICATOR + count + data_bits
-    logger.info("  Mode indicator    : %s (byte mode)", MODE_INDICATOR)
-    logger.info("  Character count   : %s (%d, as %d bits)", count, len(data), COUNT_BITS)
-    logger.info("  Data bits         : %s", _group(data_bits))
-    logger.info("  Bits so far       : %d of %d", len(bits), TOTAL_DATA_BITS)
+    bits = MODE_BYTE + count + data_bits
+    logger.info("Mode indicator: %s (byte mode)", MODE_BYTE)
+    logger.info("Character count: %s (%d)", count, len(data))
+    logger.info("Data: %s", split_into_bytes(data_bits))
+    logger.info("Bits so far: %d out of %d", len(bits), total_bits)
 
-    # Up to four 0s, fewer if there isn't room
-    terminator = "0" * min(MAX_TERMINATOR_BITS, TOTAL_DATA_BITS - len(bits))
+    # the terminator is up to four 0s, fewer if there isn't room
+    terminator = "0" * min(4, total_bits - len(bits))
     bits += terminator
-    logger.info("  Terminator        : %s (%d bits)", terminator or "none", len(terminator))
+    logger.info("Terminator: %d zeros", len(terminator))
 
-    # Zero bits until the length is a multiple of 8
-    byte_padding = "0" * (-len(bits) % 8)
-    bits += byte_padding
-    logger.info("  Pad to byte       : %d zero bits added", len(byte_padding))
+    # add 0s until the length is a multiple of 8
+    extra_zeros = (8 - len(bits) % 8) % 8
+    bits += "0" * extra_zeros
+    logger.info("Zeros added to make it a multiple of 8: %d", extra_zeros)
 
-    # Alternate 11101100 and 00010001 until the string is full
-    pad_count = (TOTAL_DATA_BITS - len(bits)) // 8
-    pad_bytes = "".join(islice(cycle(PAD_BYTES), pad_count))
-    bits += pad_bytes
-    logger.info("  Pad bytes         : %d added %s", pad_count,
-                f"({_group(pad_bytes)})" if pad_bytes else "")
-
-    logger.info("  Final bit string  : %d bits", len(bits))
-    logger.info("    %s", _group(bits))
+    # then keep adding 236 and 17 until there are 19 codewords
+    pad_count = 0
+    while len(bits) < total_bits:
+        bits += PAD_BYTES[pad_count % 2]
+        pad_count += 1
+    logger.info("Pad bytes added: %d", pad_count)
+    logger.info("Final bit string (%d bits): %s", len(bits), split_into_bytes(bits))
     return bits
 
 
-def to_codewords(bits: str) -> list[int]:
-    """Split a bit string into 8-bit codewords and return them as integers."""
+def to_codewords(bits):
+    """Cut the bit string into 8-bit codewords and turn them into numbers."""
     return [int(bits[i:i + 8], 2) for i in range(0, len(bits), 8)]
 
 
-# --- Entry point for the rest of the group --------------------------------------
+def encode_text(text):
+    """Run steps 1 and 2 on the text.
 
-def encode_text(text: str) -> EncodedData:
-    """Run steps 1 and 2 on the user's text.
-
-    Returns an EncodedData whose .codewords are the 19 data codewords for
-    error correction. Raises EncodingError if the text can't be encoded;
-    the steps completed before the failure have already been logged.
+    Returns an EncodedData whose codewords go to the error correction step.
+    Raises EncodingError if the text can't be encoded, after logging how far it got.
     """
-    data = analyse_text(text)
-    bits = build_bit_string(data)
+    data = check_text(text)
+    bits = build_bits(data)
     codewords = to_codewords(bits)
-    logger.info("  Data codewords    : %s (%d codewords)", codewords, len(codewords))
-    return EncodedData(text=text, data_bytes=data, bit_string=bits, codewords=codewords)
+    logger.info("Data codewords: %s", codewords)
+    return EncodedData(text, data, bits, codewords)
 
 
-# --- Helpers ------------------------------------------------------------------
-
-def _group(bits: str, size: int = 8) -> str:
-    """Space a bit string into groups of 8 so it is easier to read in the logs."""
-    return " ".join(bits[i:i + size] for i in range(0, len(bits), size))
+def split_into_bytes(bits):
+    """Put a space every 8 bits so the logs are easier to read."""
+    return " ".join(bits[i:i + 8] for i in range(0, len(bits), 8))
 
 
-def _fail(step: int, reason: str) -> NoReturn:
-    """Log where encoding stopped, then raise EncodingError with the reason."""
-    logger.error("  FAILED at step %d: %s", step, reason)
+def fail(reason):
+    """Log where encoding stopped and raise the error."""
+    logger.error("FAILED at step 1: %s", reason)
     raise EncodingError(reason)
 
 
-# --- Run this file on its own to test it ----------------------------------------
-#   python data_encoding.py          asks for text
-#   python data_encoding.py --test   runs the five strings from the brief
-
-def main() -> None:
-    """Encode typed text (or the five demo strings with --test) and print the log."""
+if __name__ == "__main__":
+    # python data_encoding.py          to type your own text
+    # python data_encoding.py --test   to run the five strings from the brief
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
-    texts = DEMO_STRINGS if "--test" in sys.argv else (get_user_text(),)
+    if "--test" in sys.argv:
+        texts = DEMO_STRINGS
+    else:
+        texts = [get_user_text()]
 
-    for number, text in enumerate(texts, start=1):
-        print(f"\n========== String {number} ==========")
+    for text in texts:
+        print()
         try:
             result = encode_text(text)
-        except EncodingError as err:
-            print(f"Result: could not encode. {err}")
-        else:
-            print(f"Result: {len(result.codewords)} data codewords ready for error correction.")
-
-
-if __name__ == "__main__":
-    main()
+            print(f"Done: {len(result.codewords)} codewords ready for error correction")
+        except EncodingError as e:
+            print("Could not encode:", e)

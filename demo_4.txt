@@ -1,0 +1,7 @@
+========== String 4 ==========
+Input: 'From α to ɷ...'
+STEP 1 - Data analysis
+Input text: 'From α to ɷ...' (14 characters)
+FAILED at step 1: 'α' (character 6), 'ɷ' (character 11) aren't supported. Only ISO-8859-1 (Latin-1) characters can be encoded in byte mode.
+
+Result: could not encode. 'α' (character 6), 'ɷ' (character 11) aren't supported. Only ISO-8859-1 (Latin-1) characters can be encoded in byte mode.

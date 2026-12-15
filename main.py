@@ -5,10 +5,15 @@ from __future__ import annotations
 import logging
 import sys
 
+import numpy as np
 from reedsolo import RSCodec
 
 from data_encoding import (DATA_CODEWORDS, DEMO_STRINGS, EncodingError,
                            encode_text, get_user_text)
+# added by Ali for steps 5-7
+from data_placement import grid_to_text, place_data
+from grid_patterns import build_fixed_patterns
+from masking_format import apply_mask_and_format
 
 EC_CODEWORDS = 7                                # 1-L has 7 error-correction codewords
 TOTAL_CODEWORDS = DATA_CODEWORDS + EC_CODEWORDS  # 26
@@ -53,8 +58,8 @@ def make_final_message(data_codewords: list[int], ec_codewords: list[int]) -> li
 
 # Running everything in order
 
-def run_pipeline(text: str) -> list[int] | None:
-    """Run steps 1-4 on one text. Returns the 26 codewords, or None if it can't be encoded."""
+def run_pipeline(text: str) -> np.ndarray | None:
+    """Run steps 1-7 on one text. Returns the finished grid, or None if it can't be encoded."""
     log.info("Input: %r", text)
     try:
         result = encode_text(text)                          # steps 1 + 2 
@@ -65,12 +70,29 @@ def run_pipeline(text: str) -> list[int] | None:
 
     ec = make_ec_codewords(result.codewords)                # step 3
     final = make_final_message(result.codewords, ec)        # step 4
+
+    # steps 5-7 (added by Ali)
+    grid, reserved = build_fixed_patterns()                 # step 5a
+    log_fixed_patterns(grid, reserved)
+    grid = place_data(grid, reserved, final)                # step 5b
+    grid = apply_mask_and_format(grid, reserved)            # steps 6 + 7
     log.info("")
-    log.info("Result: %d codewords ready for module placement.", len(final))
-    return final
+    log.info("Result: the finished QR code as a numeric array (1 = black, 0 = white)")
+    log.info("%s", grid)
+    return grid
 
 
-def run_to_file(text: str, filename: str, title: str) -> list[int] | None:
+def log_fixed_patterns(grid, reserved):
+    """Log step 5a, because grid_patterns.py doesn't log anything. (added by Ali)"""
+    log.info("STEP 5a - Fixed patterns")
+    log.info("Finder patterns, separators, timing patterns and the dark module:")
+    log.info("%s", grid_to_text(grid))
+    log.info("Reserved cells (1 = data can't go here):")
+    log.info("%s", grid_to_text(reserved.astype(int)))
+    log.info("Free cells left for the data: %d", (~reserved).sum())
+
+
+def run_to_file(text: str, filename: str, title: str) -> np.ndarray | None:
     """Run the pipeline, sending all log output to the screen and to `filename`."""
     root = logging.getLogger()
     file_handler = logging.FileHandler(filename, mode="w", encoding="utf-8")

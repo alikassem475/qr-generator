@@ -1,0 +1,9 @@
+========== String 5 ==========
+Input: 'Sugarplum_Fairy_Nightmare'
+STEP 1 - Data analysis
+Input text: 'Sugarplum_Fairy_Nightmare' (25 characters)
+All the characters are in ISO-8859-1 so byte mode is used
+Bytes (hex): 53 75 67 61 72 70 6C 75 6D 5F 46 61 69 72 79 5F 4E 69 67 68 74 6D 61 72 65
+FAILED at step 1: Text is 8 characters too long (25 entered, max 17).
+
+Result: could not encode. Text is 8 characters too long (25 entered, max 17).
